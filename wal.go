@@ -4,7 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"sync"
+	"time"
 )
 
 const (
@@ -34,15 +38,38 @@ func NewWAL(cfg string) (*WAL, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	f, err := lastFile(wcfg.LogDir)
+	if err != nil {
+		return nil, err
+	}
+
 	return &WAL{
 		cfg: wcfg,
+		f:   f,
 	}, nil
 }
 
 func NewWALWithConfig(cfg walConfig) (*WAL, error) {
+	f, err := lastFile(cfg.LogDir)
+	if err != nil {
+		return nil, err
+	}
+
 	return &WAL{
 		cfg: cfg,
+		f:   f,
 	}, nil
+}
+
+func (w *WAL) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.f.Close()
+}
+
+func (w *WAL) Load() (map[string][]byte, error) {
+	return nil, fmt.Errorf("unimplemented")
 }
 
 func (w *WAL) Append(k string, v []byte) error {
@@ -58,6 +85,23 @@ func (w *WAL) flush(entry walEntry) error {
 	d, err := json.Marshal(entry)
 	if err != nil {
 		return err
+	}
+
+	info, err := w.f.Stat()
+	if err != nil {
+		return err
+	}
+
+	if info.Size() >= int64(w.cfg.MaxFileSizeKB) {
+		name := strconv.Itoa(int(time.Now().UnixNano()))
+		name = filepath.Join(w.cfg.LogDir, name)
+		f, err := openLogFile(name)
+		if err != nil {
+			return err
+		}
+
+		w.f.Close()
+		w.f = f
 	}
 
 	n, err := w.f.Write(d)
@@ -85,4 +129,52 @@ func loadConfig(p string) (walConfig, error) {
 	}
 
 	return cfg, nil
+}
+
+func lastFile(dir string) (*os.File, error) {
+
+	err := os.Mkdir(dir, os.ModePerm)
+	if err != nil {
+		return nil, err
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	files := make([]string, 0)
+
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+
+		files = append(files, e.Name())
+	}
+
+	slices.Sort(files)
+
+	var name string
+	if len(files) > 0 {
+		name = files[len(files)-1]
+	}
+	name = filepath.Join(dir, name)
+
+	f, err := openLogFile(name)
+	if err != nil {
+		return nil, err
+	}
+
+	return f, nil
+}
+
+func openLogFile(name string) (*os.File, error) {
+
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_APPEND|os.O_WRONLY, os.ModeAppend)
+	if err != nil {
+		return nil, err
+	}
+
+	return f, nil
 }
