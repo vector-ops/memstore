@@ -18,7 +18,7 @@ func NewKeyVal() *KV {
 		log.Fatalf("failed to initialise write ahead log: %v", err)
 	}
 
-	d, err := wal.Load()
+	d, err := wal.Replay()
 	if err != nil {
 		wal.Close()
 		log.Fatalf("failed to load data from write ahead log: %v", err)

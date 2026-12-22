@@ -82,7 +82,7 @@ func (w *WAL) Close() error {
 	return w.f.Close()
 }
 
-func (w *WAL) Load() (map[string][]byte, error) {
+func (w *WAL) Replay() (map[string][]byte, error) {
 	entries, err := os.ReadDir(w.cfg.LogDir)
 	if err != nil {
 		return nil, err
