@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,11 +140,19 @@ func (w *WAL) Replay() (map[string][]byte, error) {
 				return nil, fmt.Errorf("invalid record in file: %s", f.Name())
 			}
 
+			keyRaw, err := base64.StdEncoding.DecodeString(entry.Payload.K)
+			if err != nil {
+				f.Close()
+				return nil, err
+			}
+
+			key := string(keyRaw)
+
 			switch entry.Payload.OP {
 			case walAppend:
-				d[entry.Payload.K] = entry.Payload.V
+				d[key] = entry.Payload.V
 			case walTombstone:
-				delete(d, entry.Payload.K)
+				delete(d, key)
 			}
 			line = line[:0]
 		}
@@ -158,6 +167,7 @@ func (w *WAL) Append(k string, v []byte, op int) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
+	k = base64.StdEncoding.EncodeToString([]byte(k))
 	p := walPayload{K: k, V: v, OP: op}
 
 	return w.flush(p)
