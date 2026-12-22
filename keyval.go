@@ -33,8 +33,11 @@ func NewKeyVal() *KV {
 func (kv *KV) Set(key, value []byte) error {
 	kv.mu.Lock()
 	defer kv.mu.Unlock()
+	if err := kv.wal.Append(string(key), value, walAppend); err != nil {
+		return err
+	}
 	kv.data[string(key)] = value
-	return kv.wal.Append(string(key), value, walAppend)
+	return nil
 }
 
 func (kv *KV) Get(key []byte) ([]byte, bool) {
@@ -47,6 +50,9 @@ func (kv *KV) Get(key []byte) ([]byte, bool) {
 func (kv *KV) Drop(key []byte) error {
 	kv.mu.RLock()
 	defer kv.mu.RUnlock()
+	if err := kv.wal.Append(string(key), nil, walTombstone); err != nil {
+		return err
+	}
 	delete(kv.data, string(key))
-	return kv.wal.Append(string(key), nil, walTombstone)
+	return nil
 }
