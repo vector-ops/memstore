@@ -62,31 +62,38 @@ func (s *Server) Start() error {
 
 }
 
-func (s *Server) handleMsg(msg Message) error {
+func (s *Server) handleMsg(msg Message) ([]byte, error) {
 
 	switch v := msg.cmd.(type) {
 	case SetCommand:
-		return s.kv.Set(v.key, v.value)
+		err := s.kv.Set(v.key, v.value)
+		if err != nil {
+			return nil, err
+		}
 	case GetCommand:
 		val, ok := s.kv.Get(v.key)
 		if !ok {
-			return fmt.Errorf("key not found")
+			return nil, fmt.Errorf("key not found")
 		}
-		_, err := msg.peer.Send(val)
-		if err != nil {
-			slog.Error("peer send error", "err", err)
-		}
+		return val, nil
 	}
-	return nil
+	return nil, fmt.Errorf("unsupported command")
 }
 
 func (s *Server) loop() {
 	for {
 		select {
 		case msg := <-s.msgCh:
-			if err := s.handleMsg(msg); err != nil {
+			resp, err := s.handleMsg(msg)
+			if err != nil {
 				slog.Error("raw message error", "err", err)
+				resp = []byte(err.Error())
 			}
+			_, err = msg.peer.Send(resp)
+			if err != nil {
+				slog.Error("peer send error", "err", err)
+			}
+
 		case <-s.quitCh:
 			return
 		case peer := <-s.addPeerCh:
