@@ -110,15 +110,21 @@ func (w *WAL) Replay() (map[string][]byte, error) {
 		}
 
 		rd := bufio.NewReader(f)
+		var line []byte
 
 		for {
-			line, _, err := rd.ReadLine()
+			part, isPrefix, err := rd.ReadLine()
 			if err != nil {
 				if errors.Is(err, io.EOF) {
 					break
 				}
 				f.Close()
 				return nil, err
+			}
+
+			line = append(line, part...)
+			if isPrefix {
+				continue
 			}
 
 			var entry walEntry
@@ -139,6 +145,7 @@ func (w *WAL) Replay() (map[string][]byte, error) {
 			case walTombstone:
 				delete(d, entry.Payload.K)
 			}
+			line = line[:0]
 		}
 
 		f.Close()
@@ -178,7 +185,7 @@ func (w *WAL) flush(p walPayload) error {
 		return err
 	}
 
-	if info.Size() >= int64(w.cfg.MaxFileSizeKB) {
+	if info.Size() >= int64(w.cfg.MaxFileSizeKB*1024) {
 		name := fmt.Sprintf("%s.jsonl", strconv.Itoa(int(time.Now().UnixNano())))
 		name = filepath.Join(w.cfg.LogDir, name)
 		f, err := openLogFile(name)
