@@ -1,15 +1,26 @@
 package main
 
-import "sync"
+import (
+	"log"
+	"sync"
+)
 
 type KV struct {
 	mu   sync.RWMutex
 	data map[string][]byte
+	wal  *WAL
 }
 
 func NewKeyVal() *KV {
+
+	wal, err := NewWALWithConfig(walConfig{MaxFileSizeKB: 300, LogDir: "log"})
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	return &KV{
 		data: make(map[string][]byte),
+		wal:  wal,
 	}
 }
 
@@ -17,7 +28,7 @@ func (kv *KV) Set(key, value []byte) error {
 	kv.mu.Lock()
 	defer kv.mu.Unlock()
 	kv.data[string(key)] = value
-	return nil
+	return kv.wal.Append(string(key), value)
 }
 
 func (kv *KV) Get(key []byte) ([]byte, bool) {
