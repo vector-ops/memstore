@@ -15,12 +15,13 @@ func NewKeyVal() *KV {
 
 	wal, err := NewWALWithConfig(walConfig{MaxFileSizeKB: 300, LogDir: "log"})
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("failed to initialise write ahead log: %v", err)
 	}
 
 	d, err := wal.Load()
 	if err != nil {
-		log.Fatal(err)
+		wal.Close()
+		log.Fatalf("failed to load data from write ahead log: %v", err)
 	}
 
 	return &KV{

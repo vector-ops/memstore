@@ -102,12 +102,12 @@ func (w *WAL) Load() (map[string][]byte, error) {
 
 	d := make(map[string][]byte)
 
-	for _, f := range files {
-		f, err := os.Open(f)
+	for _, fn := range files {
+		fn = filepath.Join(w.cfg.LogDir, fn)
+		f, err := os.Open(fn)
 		if err != nil {
 			return nil, err
 		}
-		defer f.Close()
 
 		rd := bufio.NewReader(f)
 
@@ -117,15 +117,19 @@ func (w *WAL) Load() (map[string][]byte, error) {
 				if errors.Is(err, io.EOF) {
 					break
 				}
+				f.Close()
+				return nil, err
 			}
 
 			var entry walEntry
 			err = json.Unmarshal(line, &entry)
 			if err != nil {
+				f.Close()
 				return nil, err
 			}
 
 			if !validChecksum(entry.Checksum, entry.Payload) {
+				f.Close()
 				return nil, fmt.Errorf("invalid record in file: %s", f.Name())
 			}
 
@@ -137,6 +141,7 @@ func (w *WAL) Load() (map[string][]byte, error) {
 			}
 		}
 
+		f.Close()
 	}
 
 	return d, nil
@@ -214,7 +219,7 @@ func loadConfig(p string) (walConfig, error) {
 
 func lastFile(dir string) (*os.File, error) {
 
-	err := os.Mkdir(dir, os.ModePerm)
+	err := os.MkdirAll(dir, os.ModePerm)
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +244,8 @@ func lastFile(dir string) (*os.File, error) {
 	var name string
 	if len(files) > 0 {
 		name = files[len(files)-1]
+	} else {
+		name = fmt.Sprintf("%s.jsonl", strconv.Itoa(int(time.Now().UnixNano())))
 	}
 	name = filepath.Join(dir, name)
 
@@ -252,7 +259,7 @@ func lastFile(dir string) (*os.File, error) {
 
 func openLogFile(name string) (*os.File, error) {
 
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_APPEND|os.O_WRONLY, os.ModeAppend)
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_APPEND|os.O_WRONLY, os.ModePerm)
 	if err != nil {
 		return nil, err
 	}
