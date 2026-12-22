@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"path/filepath"
@@ -31,6 +32,16 @@ type walConfig struct {
 }
 
 type walEntry struct {
+	Header   walHeader  `json:"header"`
+	Payload  walPayload `json:"payload"`
+	Checksum uint32     `json:"checksum"`
+}
+
+type walHeader struct {
+	Len int `json:"len"`
+}
+
+type walPayload struct {
 	K  string `json:"k"`
 	V  []byte `json:"v"`
 	OP int    `json:"op"`
@@ -114,11 +125,15 @@ func (w *WAL) Load() (map[string][]byte, error) {
 				return nil, err
 			}
 
-			switch entry.OP {
+			if !validChecksum(entry.Checksum, entry.Payload) {
+				return nil, fmt.Errorf("invalid record in file: %s", f.Name())
+			}
+
+			switch entry.Payload.OP {
 			case walAppend:
-				d[entry.K] = entry.V
+				d[entry.Payload.K] = entry.Payload.V
 			case walTombstone:
-				delete(d, entry.K)
+				delete(d, entry.Payload.K)
 			}
 		}
 
@@ -131,16 +146,27 @@ func (w *WAL) Append(k string, v []byte) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	e := walEntry{K: k, V: v, OP: walAppend}
+	p := walPayload{K: k, V: v, OP: walAppend}
 
-	return w.flush(e)
+	return w.flush(p)
 }
 
-func (w *WAL) flush(entry walEntry) error {
-	d, err := json.Marshal(entry)
+func (w *WAL) flush(p walPayload) error {
+	d, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
+
+	checksum := crc32.ChecksumIEEE(d)
+
+	e := walEntry{Header: walHeader{Len: len(d)}, Payload: p, Checksum: checksum}
+
+	d, err = json.Marshal(e)
+	if err != nil {
+		return err
+	}
+
+	d = append(d, '\n')
 
 	info, err := w.f.Stat()
 	if err != nil {
@@ -232,4 +258,15 @@ func openLogFile(name string) (*os.File, error) {
 	}
 
 	return f, nil
+}
+
+func validChecksum(checksum uint32, payload walPayload) bool {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return false
+	}
+
+	actual := crc32.ChecksumIEEE(raw)
+
+	return actual == checksum
 }
