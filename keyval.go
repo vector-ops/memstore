@@ -18,8 +18,13 @@ func NewKeyVal() *KV {
 		log.Fatal(err)
 	}
 
+	d, err := wal.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	return &KV{
-		data: make(map[string][]byte),
+		data: d,
 		wal:  wal,
 	}
 }

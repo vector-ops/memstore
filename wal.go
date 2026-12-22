@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,7 +72,59 @@ func (w *WAL) Close() error {
 }
 
 func (w *WAL) Load() (map[string][]byte, error) {
-	return nil, fmt.Errorf("unimplemented")
+	entries, err := os.ReadDir(w.cfg.LogDir)
+	if err != nil {
+		return nil, err
+	}
+
+	files := make([]string, 0)
+
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+
+		files = append(files, e.Name())
+	}
+
+	slices.Sort(files)
+
+	d := make(map[string][]byte)
+
+	for _, f := range files {
+		f, err := os.Open(f)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+
+		rd := bufio.NewReader(f)
+
+		for {
+			line, _, err := rd.ReadLine()
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					break
+				}
+			}
+
+			var entry walEntry
+			err = json.Unmarshal(line, &entry)
+			if err != nil {
+				return nil, err
+			}
+
+			switch entry.OP {
+			case walAppend:
+				d[entry.K] = entry.V
+			case walTombstone:
+				delete(d, entry.K)
+			}
+		}
+
+	}
+
+	return d, nil
 }
 
 func (w *WAL) Append(k string, v []byte) error {
