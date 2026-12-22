@@ -1,8 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"io"
+	"log/slog"
 	"net"
 
 	"github.com/tidwall/resp"
@@ -15,6 +15,7 @@ type Peer struct {
 }
 
 func (p *Peer) Send(msg []byte) (int, error) {
+	msg = append(msg, '\n')
 	return p.conn.Write(msg)
 }
 
@@ -42,14 +43,22 @@ func (p *Peer) readLoop() error {
 		if v.Type() == resp.Array {
 			vals := v.Array()
 			if len(vals) < 1 {
-				return fmt.Errorf("invalid command")
+				_, err := p.Send([]byte("invalid command"))
+				if err != nil {
+					slog.Error("peer send error", "err", err)
+				}
+				continue
 			}
 
 			c := vals[0]
 			switch c.String() {
 			case CommandGET:
 				if len(vals) != 2 {
-					return fmt.Errorf("invalid number of variables for GET command")
+					_, err := p.Send([]byte("invalid number of variables for GET command"))
+					if err != nil {
+						slog.Error("peer send error", "err", err)
+					}
+					continue
 				}
 				cmd := GetCommand{
 					key: vals[1].Bytes(),
@@ -60,7 +69,11 @@ func (p *Peer) readLoop() error {
 				}
 			case CommandSET:
 				if len(vals) != 3 {
-					return fmt.Errorf("invalid number of variables for SET command")
+					_, err := p.Send([]byte("invalid number of variables for SET command"))
+					if err != nil {
+						slog.Error("peer send error", "err", err)
+					}
+					continue
 				}
 				cmd := SetCommand{
 					key:   vals[1].Bytes(),
@@ -71,7 +84,11 @@ func (p *Peer) readLoop() error {
 					peer: p,
 				}
 			default:
-				return fmt.Errorf("unsupported command")
+				_, err := p.Send([]byte("unsupported command"))
+				if err != nil {
+					slog.Error("peer send error", "err", err)
+				}
+				continue
 			}
 
 		}
