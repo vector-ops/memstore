@@ -83,6 +83,21 @@ func (p *Peer) readLoop() error {
 					cmd:  cmd,
 					peer: p,
 				}
+			case CommandDEL:
+				if len(vals) != 2 {
+					_, err := p.Send([]byte("invalid number of variables for DEL command"))
+					if err != nil {
+						slog.Error("peer send error", "err", err)
+					}
+					continue
+				}
+				cmd := DelCommand{
+					key: vals[1].Bytes(),
+				}
+				p.msgCh <- Message{
+					cmd:  cmd,
+					peer: p,
+				}
 			default:
 				_, err := p.Send([]byte("unsupported command"))
 				if err != nil {

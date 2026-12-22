@@ -147,11 +147,11 @@ func (w *WAL) Load() (map[string][]byte, error) {
 	return d, nil
 }
 
-func (w *WAL) Append(k string, v []byte) error {
+func (w *WAL) Append(k string, v []byte, op int) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	p := walPayload{K: k, V: v, OP: walAppend}
+	p := walPayload{K: k, V: v, OP: op}
 
 	return w.flush(p)
 }
@@ -179,7 +179,7 @@ func (w *WAL) flush(p walPayload) error {
 	}
 
 	if info.Size() >= int64(w.cfg.MaxFileSizeKB) {
-		name := strconv.Itoa(int(time.Now().UnixNano()))
+		name := fmt.Sprintf("%s.jsonl", strconv.Itoa(int(time.Now().UnixNano())))
 		name = filepath.Join(w.cfg.LogDir, name)
 		f, err := openLogFile(name)
 		if err != nil {

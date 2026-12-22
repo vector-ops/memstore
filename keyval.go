@@ -34,7 +34,7 @@ func (kv *KV) Set(key, value []byte) error {
 	kv.mu.Lock()
 	defer kv.mu.Unlock()
 	kv.data[string(key)] = value
-	return kv.wal.Append(string(key), value)
+	return kv.wal.Append(string(key), value, walAppend)
 }
 
 func (kv *KV) Get(key []byte) ([]byte, bool) {
@@ -42,4 +42,11 @@ func (kv *KV) Get(key []byte) ([]byte, bool) {
 	defer kv.mu.RUnlock()
 	val, ok := kv.data[string(key)]
 	return val, ok
+}
+
+func (kv *KV) Drop(key []byte) error {
+	kv.mu.RLock()
+	defer kv.mu.RUnlock()
+	delete(kv.data, string(key))
+	return kv.wal.Append(string(key), nil, walTombstone)
 }

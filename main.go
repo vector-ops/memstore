@@ -70,14 +70,20 @@ func (s *Server) handleMsg(msg Message) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		return v.value, nil
 	case GetCommand:
 		val, ok := s.kv.Get(v.key)
 		if !ok {
 			return nil, fmt.Errorf("key not found")
 		}
 		return val, nil
+	case DelCommand:
+		err := s.kv.Drop(v.key)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return nil, fmt.Errorf("unsupported command")
+	return []byte("success"), nil
 }
 
 func (s *Server) loop() {
