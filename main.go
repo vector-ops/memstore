@@ -2,7 +2,6 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"log"
 	"log/slog"
 	"net"
@@ -54,7 +53,7 @@ func (s *Server) Start() error {
 	}
 	s.ln = ln
 
-	go s.loop()
+	go s.peerOpLoop()
 
 	slog.Info("memstore server running", "listenAddr", s.ListenAddr)
 
@@ -62,40 +61,41 @@ func (s *Server) Start() error {
 
 }
 
-func (s *Server) handleMsg(msg Message) ([]byte, error) {
+func (s *Server) handleMsg(msg Message) Response {
 
 	switch v := msg.cmd.(type) {
 	case SetCommand:
 		err := s.kv.Set(v.key, v.value)
 		if err != nil {
-			return nil, err
+			return ErrorResponse{kind: "ERR", message: err.Error()}
 		}
-		return v.value, nil
 	case GetCommand:
 		val, ok := s.kv.Get(v.key)
 		if !ok {
-			return nil, fmt.Errorf("key not found")
+
+			return ErrorResponse{kind: "ERR", message: "key not found"}
 		}
-		return val, nil
+		return ValResponse{value: val}
 	case DelCommand:
 		err := s.kv.Drop(v.key)
 		if err != nil {
-			return nil, err
+			return ErrorResponse{kind: "ERR", message: err.Error()}
 		}
 	}
-	return []byte("success"), nil
+	return OKResponse{}
 }
 
-func (s *Server) loop() {
+func (s *Server) peerOpLoop() {
 	for {
 		select {
 		case msg := <-s.msgCh:
-			resp, err := s.handleMsg(msg)
-			if err != nil {
-				slog.Error("raw message error", "err", err)
-				resp = []byte(err.Error())
+			res := s.handleMsg(msg)
+			switch r := res.(type) {
+			case ErrorResponse:
+				slog.Error("raw message error", "err", r.String())
+			default:
 			}
-			_, err = msg.peer.Send(resp)
+			_, err := msg.peer.Send(res)
 			if err != nil {
 				slog.Error("peer send error", "err", err)
 			}

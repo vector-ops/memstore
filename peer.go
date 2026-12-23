@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -14,9 +15,8 @@ type Peer struct {
 	delCh chan *Peer
 }
 
-func (p *Peer) Send(msg []byte) (int, error) {
-	msg = append(msg, '\n')
-	return p.conn.Write(msg)
+func (p *Peer) Send(res Response) (int, error) {
+	return p.conn.Write(res.Serialize())
 }
 
 func NewPeer(conn net.Conn, msgCh chan Message, delCh chan *Peer) *Peer {
@@ -43,7 +43,7 @@ func (p *Peer) readLoop() error {
 		if v.Type() == resp.Array {
 			vals := v.Array()
 			if len(vals) < 1 {
-				_, err := p.Send([]byte("invalid command"))
+				_, err := p.Send(ErrorResponse{kind: "ERR", message: fmt.Sprintf("invalid command: '%s'", v.String())})
 				if err != nil {
 					slog.Error("peer send error", "err", err)
 				}
@@ -54,7 +54,7 @@ func (p *Peer) readLoop() error {
 			switch c.String() {
 			case CommandGET:
 				if len(vals) != 2 {
-					_, err := p.Send([]byte("invalid number of variables for GET command"))
+					_, err := p.Send(ErrorResponse{kind: "ERR", message: "invalid number of variables for GET command"})
 					if err != nil {
 						slog.Error("peer send error", "err", err)
 					}
@@ -69,7 +69,7 @@ func (p *Peer) readLoop() error {
 				}
 			case CommandSET:
 				if len(vals) != 3 {
-					_, err := p.Send([]byte("invalid number of variables for SET command"))
+					_, err := p.Send(ErrorResponse{kind: "ERR", message: "invalid number of variables for SET command"})
 					if err != nil {
 						slog.Error("peer send error", "err", err)
 					}
@@ -85,7 +85,7 @@ func (p *Peer) readLoop() error {
 				}
 			case CommandDEL:
 				if len(vals) != 2 {
-					_, err := p.Send([]byte("invalid number of variables for DEL command"))
+					_, err := p.Send(ErrorResponse{kind: "ERR", message: "invalid number of variables for DEL command"})
 					if err != nil {
 						slog.Error("peer send error", "err", err)
 					}
@@ -99,7 +99,7 @@ func (p *Peer) readLoop() error {
 					peer: p,
 				}
 			default:
-				_, err := p.Send([]byte("unsupported command"))
+				_, err := p.Send(ErrorResponse{kind: "ERR", message: fmt.Sprintf("invalid command: '%s'", v.String())})
 				if err != nil {
 					slog.Error("peer send error", "err", err)
 				}
