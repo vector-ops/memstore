@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 
 	"github.com/tidwall/resp"
@@ -15,8 +15,8 @@ type Peer struct {
 	delCh chan *Peer
 }
 
-func (p *Peer) Send(msg []byte) (int, error) {
-	return p.conn.Write(msg)
+func (p *Peer) Send(res Response) (int, error) {
+	return p.conn.Write(res.Serialize())
 }
 
 func NewPeer(conn net.Conn, msgCh chan Message, delCh chan *Peer) *Peer {
@@ -37,38 +37,75 @@ func (p *Peer) readLoop() error {
 			break
 		}
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
 
 		if v.Type() == resp.Array {
-			for _, c := range v.Array() {
-				switch c.String() {
-				case CommandGET:
-					if len(v.Array()) != 2 {
-						return fmt.Errorf("invalid number of variables for GET command")
-					}
-					cmd := GetCommand{
-						key: v.Array()[1].Bytes(),
-					}
-					p.msgCh <- Message{
-						cmd:  cmd,
-						peer: p,
-					}
-				case CommandSET:
-					if len(v.Array()) != 3 {
-						return fmt.Errorf("invalid number of variables for SET command")
-					}
-					cmd := SetCommand{
-						key:   v.Array()[1].Bytes(),
-						value: v.Array()[2].Bytes(),
-					}
-					p.msgCh <- Message{
-						cmd:  cmd,
-						peer: p,
-					}
-				default:
+			vals := v.Array()
+			if len(vals) < 1 {
+				_, err := p.Send(ErrorResponse{kind: "ERR", message: fmt.Sprintf("invalid command: '%s'", v.String())})
+				if err != nil {
+					slog.Error("peer send error", "err", err)
 				}
+				continue
 			}
+
+			c := vals[0]
+			switch c.String() {
+			case CommandGET:
+				if len(vals) != 2 {
+					_, err := p.Send(ErrorResponse{kind: "ERR", message: "invalid number of variables for GET command"})
+					if err != nil {
+						slog.Error("peer send error", "err", err)
+					}
+					continue
+				}
+				cmd := GetCommand{
+					key: vals[1].Bytes(),
+				}
+				p.msgCh <- Message{
+					cmd:  cmd,
+					peer: p,
+				}
+			case CommandSET:
+				if len(vals) != 3 {
+					_, err := p.Send(ErrorResponse{kind: "ERR", message: "invalid number of variables for SET command"})
+					if err != nil {
+						slog.Error("peer send error", "err", err)
+					}
+					continue
+				}
+				cmd := SetCommand{
+					key:   vals[1].Bytes(),
+					value: vals[2].Bytes(),
+				}
+				p.msgCh <- Message{
+					cmd:  cmd,
+					peer: p,
+				}
+			case CommandDEL:
+				if len(vals) != 2 {
+					_, err := p.Send(ErrorResponse{kind: "ERR", message: "invalid number of variables for DEL command"})
+					if err != nil {
+						slog.Error("peer send error", "err", err)
+					}
+					continue
+				}
+				cmd := DelCommand{
+					key: vals[1].Bytes(),
+				}
+				p.msgCh <- Message{
+					cmd:  cmd,
+					peer: p,
+				}
+			default:
+				_, err := p.Send(ErrorResponse{kind: "ERR", message: fmt.Sprintf("invalid command: '%s'", v.String())})
+				if err != nil {
+					slog.Error("peer send error", "err", err)
+				}
+				continue
+			}
+
 		}
 	}
 	return nil
