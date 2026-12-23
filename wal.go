@@ -131,8 +131,11 @@ func (w *WAL) Replay() (map[string][]byte, error) {
 			var entry walEntry
 			err = json.Unmarshal(line, &entry)
 			if err != nil {
-				f.Close()
-				return nil, err
+				if _, peekErr := rd.Peek(1); peekErr != nil {
+					f.Close()
+					return nil, fmt.Errorf("replay failed on corrupted record in file: %s", f.Name())
+				}
+				continue
 			}
 
 			if !validChecksum(entry.Checksum, entry.Payload) {
@@ -275,7 +278,6 @@ func lastFile(dir string) (*os.File, error) {
 }
 
 func openLogFile(name string) (*os.File, error) {
-
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_APPEND|os.O_WRONLY, os.ModePerm)
 	if err != nil {
 		return nil, err

@@ -43,6 +43,7 @@ type ValResponse struct {
 }
 
 func (r ValResponse) Serialize() []byte {
+	// supports on string values
 	return fmt.Appendf(nil, "+%s\r\n", string(r.value))
 }
 
