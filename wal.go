@@ -219,7 +219,11 @@ func (w *WAL) flush(p walPayload) error {
 		return fmt.Errorf("failed to write all contents")
 	}
 
-	return nil
+	return w.Sync()
+}
+
+func (w *WAL) Sync() error {
+	return w.f.Sync()
 }
 
 func loadConfig(p string) (walConfig, error) {
